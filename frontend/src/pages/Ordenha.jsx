@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, TrendingUp, Trash2, Upload, Loader2, CheckCircle, ChevronDown, ChevronRight, History } from "lucide-react";
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, ReferenceLine } from "recharts";
 import { Field, EmptyState, ErrorText, inputCls, inputStyle } from "../components/ui";
 import AnimalPicker from "../components/AnimalPicker";
 import { C, ehMacho, fMono } from "../utils/tokens";
@@ -9,6 +9,9 @@ import { novaOrdenha } from "../models/Ordenha";
 import { rotuloAnimal } from "../models/Animal";
 import { ordenhaService } from "../services/ordenhaService";
 import { litrosPorDia } from "../utils/producao";
+import { climaService } from "../services/climaService";
+import { SeloItu } from "../components/ClimaCard";
+import { fmt, tempo } from "../utils/clima";
 
 // O estado "ordenha" (useFarmData) tem só os últimos 60 dias e é sempre o mais atualizado (lançamentos,
 // exclusões, fila offline). O histórico busca na API o período escolhido e usa o estado para esses 60 dias.
@@ -127,6 +130,32 @@ export default function Ordenha({ data }) {
   const [mesesAbertos, setMesesAbertos] = useState(null); // null = só o mês mais recente aberto
   const janela = addDays(todayStr(), -DIAS_NO_ESTADO);
 
+  // ---------------------------------------------------------------- clima de cada dia (ITU)
+  const [clima, setClima] = useState({}); // data → { tempMax, tempMin, ituMax, ituMedio, ... }
+
+  /** Clima dos dias do período e dos últimos 14 dias (gráfico). Sem clima, a tela segue sem. */
+  const carregarClima = async (inicio, fim) => {
+    const hoje = todayStr();
+    const ate = fim > hoje ? hoje : fim;
+    let ini = inicio < addDays(hoje, -13) ? inicio : addDays(hoje, -13);
+    if (ini < addDays(ate, -1095)) ini = addDays(ate, -1095); // a API aceita até 3 anos por consulta
+    try {
+      const lista = await climaService.serie(ini, ate);
+      setClima((prev) => {
+        const m = { ...prev };
+        for (const d of lista || []) m[d.data] = d;
+        return m;
+      });
+    } catch {
+      /* sem clima (sem localização ou fora do ar): só não mostra */
+    }
+    // hoje ainda não está no histórico: usa a previsão do dia
+    climaService.previsao().then((p) => {
+      const dia = p?.dias?.find((d) => d.data === hoje);
+      if (dia) setClima((prev) => ({ ...prev, [hoje]: { ...dia, previsao: true } }));
+    }).catch(() => {});
+  };
+
   const buscarHistorico = async (inicio = de, fim = ate) => {
     if (!inicio || !fim) return;
     if (inicio > fim) {
@@ -151,6 +180,7 @@ export default function Ordenha({ data }) {
 
   useEffect(() => {
     buscarHistorico();
+    carregarClima(de, ate);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -161,11 +191,13 @@ export default function Ordenha({ data }) {
     setAte(fim);
     setMesesAbertos(null);
     buscarHistorico(inicio, fim);
+    carregarClima(inicio, fim);
   };
 
   const filtrar = () => {
     setMesesAbertos(null);
     buscarHistorico();
+    if (de && ate && de <= ate) carregarClima(de, ate);
   };
 
   const importar = async (e) => {
@@ -210,8 +242,9 @@ export default function Ordenha({ data }) {
     const porDia = litrosPorDia(ordenha);
     const dias = [];
     for (let i = 13; i >= 0; i--) dias.push(addDays(todayStr(), -i));
-    return dias.map((d) => ({ data: formatDate(d).slice(0, 5), litros: porDia[d] || 0 }));
-  }, [ordenha]);
+    return dias.map((d) => ({ data: formatDate(d).slice(0, 5), litros: porDia[d] || 0, itu: clima[d]?.ituMax ?? null }));
+  }, [ordenha, clima]);
+  const temItu = chartData.some((d) => d.itu !== null);
 
   const meses = useMemo(() => {
     const doPeriodo = [
@@ -230,7 +263,13 @@ export default function Ordenha({ data }) {
         const dias = Object.keys(porDia).length;
         const registros = [...lista].sort((a, b) =>
           a.data !== b.data ? (a.data < b.data ? 1 : -1) : (ORDEM_PERIODO[a.periodo] ?? 9) - (ORDEM_PERIODO[b.periodo] ?? 9));
-        return { chave, registros, total, dias, media: dias ? total / dias : 0 };
+        const porDiaLista = [];
+        for (const reg of registros) {
+          const ultimo = porDiaLista[porDiaLista.length - 1];
+          if (ultimo && ultimo.data === reg.data) ultimo.registros.push(reg);
+          else porDiaLista.push({ data: reg.data, registros: [reg], litros: porDia[reg.data] || 0 });
+        }
+        return { chave, registros, total, dias, media: dias ? total / dias : 0, porDia: porDiaLista };
       });
   }, [historico, ordenha, de, ate, janela]);
 
@@ -251,18 +290,23 @@ export default function Ordenha({ data }) {
       <div className="rounded-xl border bg-white p-4" style={{ borderColor: C.line }}>
         <div className="flex items-center gap-2 mb-2">
           <TrendingUp size={16} color={C.leite} />
-          <h3 className="text-sm font-semibold" style={{ color: C.ink }}>Produção do rebanho — últimos 14 dias (litros)</h3>
+          <h3 className="text-sm font-semibold" style={{ color: C.ink }}>Produção do rebanho — últimos 14 dias (litros){temItu ? " e ITU máximo" : ""}</h3>
         </div>
         {ordenha.length === 0 ? (
           <EmptyState text="Registre a ordenha para ver o gráfico de produção." />
         ) : (
-          <ResponsiveContainer width="100%" height={220}>
+          <ResponsiveContainer width="100%" height={240}>
             <LineChart data={chartData}>
               <CartesianGrid stroke={C.line} strokeDasharray="3 3" />
               <XAxis dataKey="data" tick={{ fontSize: 11, fill: C.inkSoft }} />
-              <YAxis tick={{ fontSize: 11, fill: C.inkSoft }} />
-              <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, borderColor: C.line }} />
-              <Line type="monotone" dataKey="litros" stroke={C.leite} strokeWidth={2} dot={{ r: 3 }} />
+              <YAxis yAxisId="litros" tick={{ fontSize: 11, fill: C.inkSoft }} />
+              {temItu && <YAxis yAxisId="itu" orientation="right" domain={[50, 95]} tick={{ fontSize: 11, fill: C.inkSoft }} width={32} />}
+              <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, borderColor: C.line }}
+                formatter={(v, nome) => (nome === "ITU máximo" ? [fmt(v, 1), nome] : [`${fmt(v, 1)} L`, nome])} />
+              {temItu && <Legend wrapperStyle={{ fontSize: 12 }} />}
+              {temItu && <ReferenceLine yAxisId="itu" y={72} stroke="#B0473C" strokeDasharray="4 4" />}
+              <Line yAxisId="litros" type="monotone" dataKey="litros" name="Litros" stroke={C.leite} strokeWidth={2} dot={{ r: 3 }} />
+              {temItu && <Line yAxisId="itu" type="monotone" dataKey="itu" name="ITU máximo" stroke={C.brinco} strokeWidth={2} strokeDasharray="5 3" dot={{ r: 2 }} connectNulls />}
             </LineChart>
           </ResponsiveContainer>
         )}
@@ -400,20 +444,40 @@ export default function Ordenha({ data }) {
                       <p className="text-xs sm:hidden" style={{ color: C.inkSoft }}>
                         {m.dias} dia(s) · {m.registros.length} registro(s) · média {litrosTxt(m.media)} L/dia
                       </p>
-                      {m.registros.map((r) => (
-                        <div key={r.id} className="rounded-lg border p-3 flex items-center gap-3" style={{ borderColor: C.line }}>
-                          <span className="text-xs rounded-md px-2 py-1 shrink-0" style={{ ...fMono, backgroundColor: C.pasto50, color: C.pasto900 }}>{formatDate(r.data)}</span>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-medium" style={{ color: C.ink }}>
-                              {r.animalId ? rotuloAnimal(animais.find((a) => a.id === r.animalId)) : "Total do rebanho"} · {r.periodo}
-                              {r.pendente && <span className="ml-2 text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: C.pasto50, color: C.inkSoft, border: `1px dashed ${C.line}` }}>aguardando envio</span>}
-                              {r.estimado && <span className="ml-2 text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: C.brinco + "22", color: C.brincoDark }}>estimado · coleta de {r.diasColeta} dias</span>}
-                            </p>
+                      <ResumoClimaMes dias={m.porDia.map((d) => clima[d.data]).filter(Boolean)} />
+                      {m.porDia.map((dia) => {
+                        const c = clima[dia.data];
+                        const { Icone, texto } = tempo(c?.codigoTempo);
+                        return (
+                          <div key={dia.data} className="rounded-lg border" style={{ borderColor: C.line }}>
+                            <div className="flex flex-wrap items-center gap-2 px-3 py-2" style={{ backgroundColor: C.pasto50 }}>
+                              <span className="text-xs rounded-md px-2 py-0.5" style={{ ...fMono, backgroundColor: "#fff", color: C.pasto900 }}>{formatDate(dia.data)}</span>
+                              {c && (
+                                <span className="flex items-center gap-1.5 text-xs" style={{ color: C.inkSoft }}
+                                  title={c.previsao ? `Previsão de hoje${texto ? " · " + texto : ""}` : "Clima do dia (máxima/mínima e ITU máximo)"}>
+                                  {c.previsao && <Icone size={13} />}
+                                  {c.tempMax !== null && c.tempMax !== undefined && <span style={fMono}>{fmt(c.tempMax)}°/{fmt(c.tempMin)}°</span>}
+                                  <SeloItu itu={c.ituMax} compacto />
+                                </span>
+                              )}
+                              <span className="ml-auto text-sm" style={{ ...fMono, color: C.leite, fontWeight: 700 }}>{litrosTxt(dia.litros)} L</span>
+                            </div>
+                            <div className="flex flex-col">
+                              {dia.registros.map((r) => (
+                                <div key={r.id} className="px-3 py-2 flex items-center gap-3 border-t" style={{ borderColor: C.line }}>
+                                  <p className="text-sm min-w-0 flex-1" style={{ color: C.ink }}>
+                                    {r.animalId ? rotuloAnimal(animais.find((a) => a.id === r.animalId)) : "Total do rebanho"} · {r.periodo}
+                                    {r.pendente && <span className="ml-2 text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: C.pasto50, color: C.inkSoft, border: `1px dashed ${C.line}` }}>aguardando envio</span>}
+                                    {r.estimado && <span className="ml-2 text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: C.brinco + "22", color: C.brincoDark }}>estimado · coleta de {r.diasColeta} dias</span>}
+                                  </p>
+                                  <span style={{ ...fMono, color: C.leite }} className="text-sm">{litrosTxt(r.litros)} L</span>
+                                  <button onClick={() => remove(r)} className="p-1 rounded-md hover:bg-gray-100" title="Remover"><Trash2 size={15} color={C.cio} /></button>
+                                </div>
+                              ))}
+                            </div>
                           </div>
-                          <span style={{ ...fMono, color: C.leite, fontWeight: 700 }} className="text-sm">{litrosTxt(r.litros)} L</span>
-                          <button onClick={() => remove(r)} className="p-1.5 rounded-md hover:bg-gray-100" title="Remover"><Trash2 size={16} color={C.cio} /></button>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -423,5 +487,19 @@ export default function Ordenha({ data }) {
         )}
       </div>
     </div>
+  );
+}
+
+/** Clima do mês: média do ITU máximo dos dias com ordenha e quantos passaram de 72. */
+function ResumoClimaMes({ dias }) {
+  const comItu = dias.filter((d) => d.ituMax !== null && d.ituMax !== undefined);
+  if (comItu.length === 0) return null;
+  const mediaMax = comItu.reduce((soma, d) => soma + d.ituMax, 0) / comItu.length;
+  const estresse = comItu.filter((d) => d.ituMax >= 72).length;
+  return (
+    <p className="text-xs flex flex-wrap items-center gap-1.5" style={{ color: C.inkSoft }}>
+      Clima do mês: ITU máximo médio <SeloItu itu={mediaMax} compacto />
+      · {estresse} de {comItu.length} dia(s) com estresse térmico (ITU 72 ou mais)
+    </p>
   );
 }

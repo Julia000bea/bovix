@@ -31,14 +31,14 @@ class ExportacaoServiceTest {
     private final EventoReproducaoRepository reproducaoRepository = mock(EventoReproducaoRepository.class);
     private final ProducaoDiariaRepository producaoRepository = mock(ProducaoDiariaRepository.class);
     private final ConfiguracaoRepository configuracaoRepository = mock(ConfiguracaoRepository.class);
-    private final ClimaRepository climaRepository = mock(ClimaRepository.class);
+    private final ClimaService climaService = mock(ClimaService.class);
     private final OcorrenciaRepository ocorrenciaRepository = mock(OcorrenciaRepository.class);
     private final FazendaService fazendaService = mock(FazendaService.class);
     private final IndicadoresService indicadoresService = new IndicadoresService(animalRepository, reproducaoRepository,
             producaoRepository, configuracaoRepository, fazendaService,
             Clock.fixed(Instant.parse("2026-06-30T12:00:00Z"), ZoneId.of("America/Sao_Paulo")));
     private final ExportacaoService service = new ExportacaoService(indicadoresService, producaoRepository,
-            climaRepository, ocorrenciaRepository, fazendaService);
+            climaService, ocorrenciaRepository, fazendaService);
 
     @Test
     void umaLinhaPorDiaComVazioQuandoNaoHaDado() {
@@ -52,7 +52,7 @@ class ExportacaoServiceTest {
                 EventoReproducao.builder().id(3L).animal(vaca).tipo("perda_gestacional").data(D.minusDays(1)).build()));
         when(producaoRepository.totaisPorDia(1L, D.minusDays(1), D))
                 .thenReturn(List.of(new ProducaoDia(D, new BigDecimal("24.50"), false, false)));
-        when(climaRepository.serie("A001", D.minusDays(1), D))
+        when(climaService.serieDaFazenda(any(), eq(D.minusDays(1)), eq(D)))
                 .thenReturn(List.of(new ClimaDiario("A001", D.minusDays(1), 30.0, 33.0, 25.0, 70.0, 81.38, 84.0, 9, "inmet")));
         when(ocorrenciaRepository.findByFazenda_IdAndDataBetweenOrderByDataDesc(1L, D.minusDays(1), D)).thenReturn(List.of(
                 Ocorrencia.builder().data(D).tipo("agua").build(), Ocorrencia.builder().data(D).tipo("equipamento").build()));
@@ -71,6 +71,6 @@ class ExportacaoServiceTest {
     void naoExportaFazendaDeOutroUsuario() {
         when(fazendaService.verificarPropriedade(2L)).thenThrow(new AccessDeniedException("não é sua"));
         assertThatThrownBy(() -> service.exportarCsv(2L, D, D)).isInstanceOf(AccessDeniedException.class);
-        verifyNoInteractions(animalRepository, producaoRepository, climaRepository, ocorrenciaRepository);
+        verifyNoInteractions(animalRepository, producaoRepository, climaService, ocorrenciaRepository);
     }
 }

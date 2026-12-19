@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Mail, Loader2, CheckCircle2, MapPin } from "lucide-react";
+import { Mail, Loader2, CheckCircle2, MapPin, LocateFixed } from "lucide-react";
 import { Field, inputCls, inputStyle } from "./ui";
 import { C } from "../utils/tokens";
 import { configService } from "../services/configService";
@@ -19,6 +19,28 @@ export default function SettingsPanel({ config, setConfig, onClose }) {
   const [testando, setTestando] = useState(false);
   const [testeOk, setTesteOk] = useState(false);
   const [erro, setErro] = useState("");
+  const [localizando, setLocalizando] = useState(false);
+
+  /** Preenche latitude/longitude com o GPS do aparelho (útil abrindo o Bovix na própria fazenda). */
+  const usarLocalizacaoDoAparelho = () => {
+    if (!navigator.geolocation) {
+      setErro("Este navegador não informa a localização. Digite a latitude e a longitude.");
+      return;
+    }
+    setLocalizando(true);
+    setErro("");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocal((l) => ({ ...l, latitude: pos.coords.latitude.toFixed(6), longitude: pos.coords.longitude.toFixed(6) }));
+        setLocalizando(false);
+      },
+      () => {
+        setErro("Não foi possível obter a localização. Autorize o acesso à localização no navegador ou digite os valores.");
+        setLocalizando(false);
+      },
+      { enableHighAccuracy: true, timeout: 15000 },
+    );
+  };
 
   useEffect(() => {
     fazendaService.atual().then((f) => {
@@ -115,8 +137,16 @@ export default function SettingsPanel({ config, setConfig, onClose }) {
           <input maxLength={4} placeholder="ex.: A001" className={inputCls} style={inputStyle} value={local.estacaoInmet} onChange={(e) => setLocal({ ...local, estacaoInmet: e.target.value.toUpperCase() })} />
         </Field>
       </div>
+      <button onClick={usarLocalizacaoDoAparelho} disabled={localizando} type="button"
+        className="self-start -mt-1 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold"
+        style={{ backgroundColor: "#ffffff1f", color: "#DCE5D6", border: "1px solid #ffffff40" }}>
+        {localizando ? <Loader2 size={13} className="animate-spin" /> : <LocateFixed size={13} />}
+        Usar a localização deste aparelho
+      </button>
       <p className="text-xs -mt-2" style={{ color: "#B7C2B0" }}>
-        Use a estação automática mais próxima da fazenda (código com uma letra e três números, no mapa de estações do portal do INMET). O clima e o ITU vêm dela.
+        O clima, a previsão e o ITU (estresse térmico) vêm do Open-Meteo pela latitude/longitude da fazenda. Em branco,
+        o Bovix usa a cidade cadastrada. Se tiver acesso aos dados de uma estação do INMET (código com uma letra e três
+        números), informe-a: o histórico do ITU passa a vir dela.
       </p>
 
       <div className="h-px" style={{ backgroundColor: "#ffffff20" }} />

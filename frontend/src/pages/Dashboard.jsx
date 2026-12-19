@@ -1,5 +1,6 @@
 import QuadroDoDia from "../components/QuadroDoDia";
 import InsightsPanel from "../components/InsightsPanel";
+import ClimaCard from "../components/ClimaCard";
 import { C } from "../utils/tokens";
 import { todayStr } from "../utils/date";
 import { litrosPorDia } from "../utils/producao";
@@ -25,6 +26,7 @@ export default function Dashboard({ data, alerts, quadro, insights, setTab }) {
     <div className="flex flex-col gap-5">
       <QuadroDoDia alerts={alerts} carregando={quadro?.carregando} erro={quadro?.erro} onTentarDeNovo={quadro?.recarregar}
         onDiagnosticar={registrarDiagnostico} />
+      <ClimaCard />
       <InsightsPanel insights={insights} />
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Baby, HeartPulse, AlertTriangle, Syringe, Milk, Stethoscope, Check, Loader2, X } from "lucide-react";
+import { Baby, HeartPulse, AlertTriangle, Syringe, Milk, Stethoscope, Check, Loader2, X, Thermometer } from "lucide-react";
 import { C, fDisplay } from "../utils/tokens";
 import { formatDate, todayStr } from "../utils/date";
 
@@ -11,7 +11,7 @@ const urgCfg = {
 };
 const iconFor = {
   parto: Baby, preparto: Baby, secagem: Milk, diagnostico: Stethoscope,
-  cio: HeartPulse, carencia: AlertTriangle, saude: Syringe,
+  cio: HeartPulse, carencia: AlertTriangle, saude: Syringe, clima: Thermometer,
 };
 
 export default function QuadroDoDia({ alerts, carregando = false, erro = null, onTentarDeNovo, onDiagnosticar }) {
@@ -41,7 +41,7 @@ export default function QuadroDoDia({ alerts, carregando = false, erro = null, o
       ) : semDados ? (
         <p style={{ color: "#DCE5D6" }} className="text-sm">Carregando os alertas de hoje…</p>
       ) : alerts.length === 0 && !aviso ? (
-        <p style={{ color: "#DCE5D6" }} className="text-sm">Nenhum alerta de reprodução, carência ou vacina para os próximos dias. 🌱</p>
+        <p style={{ color: "#DCE5D6" }} className="text-sm">Nenhum alerta de reprodução, carência, vacina ou estresse térmico para os próximos dias. 🌱</p>
       ) : (
         <div className="flex flex-col gap-2">
           {aviso && (
@@ -60,8 +60,14 @@ export default function QuadroDoDia({ alerts, carregando = false, erro = null, o
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span style={{ fontFamily: "'IBM Plex Mono', monospace", color: C.pasto50 }} className="text-xs font-semibold">#{al.animal.brinco}</span>
-                    <span style={{ color: "#EDF1E8" }} className="text-sm font-medium truncate">{al.animal.nome || "sem nome"}</span>
+                    {al.animal?.id ? (
+                      <>
+                        <span style={{ fontFamily: "'IBM Plex Mono', monospace", color: C.pasto50 }} className="text-xs font-semibold">#{al.animal.brinco}</span>
+                        <span style={{ color: "#EDF1E8" }} className="text-sm font-medium truncate">{al.animal.nome || "sem nome"}</span>
+                      </>
+                    ) : (
+                      <span style={{ color: "#EDF1E8" }} className="text-sm font-medium">{al.icone === "clima" ? "Clima · todo o rebanho" : "Fazenda"}</span>
+                    )}
                     <span className="text-[10px] px-1.5 py-0.5 rounded font-bold tracking-wide" style={{ backgroundColor: cfg.bg, color: cfg.fg }}>{cfg.label}</span>
                   </div>
                   <p style={{ color: "#C9D3C4" }} className="text-xs mt-0.5">{al.texto}</p>
