@@ -14,4 +14,15 @@ public final class Itu {
     public static double calcular(double temperaturaC, double umidadeRelativa) {
         return (1.8 * temperaturaC + 32) - (0.55 - 0.0055 * umidadeRelativa) * (1.8 * temperaturaC - 26);
     }
+
+    /**
+     * Faixa de estresse térmico para vacas leiteiras (classificação usual de Armstrong, 1994):
+     * até 71 conforto; 72 a 78 leve; 79 a 88 moderado; 89 ou mais severo.
+     */
+    public static String nivel(double itu) {
+        if (itu < LIMIAR_ESTRESSE) return "conforto";
+        if (itu < 79) return "leve";
+        if (itu < 89) return "moderado";
+        return "severo";
+    }
 }

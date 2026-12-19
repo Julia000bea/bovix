@@ -51,10 +51,16 @@ public class EmailService {
         sb.append("Bom dia! Aqui está o quadro do dia da ").append(nomeFazenda).append(":\n\n");
 
         if (alertas.isEmpty()) {
-            sb.append("Nenhum alerta de reprodução, carência ou vacina para os próximos dias.\n");
+            sb.append("Nenhum alerta de reprodução, carência, vacina ou estresse térmico para os próximos dias.\n");
         } else {
             for (AlertaDoDia a : alertas) {
-                sb.append("- [").append(rotuloUrgencia(a.getUrgencia())).append("] #").append(a.getAnimalBrinco());
+                sb.append("- [").append(rotuloUrgencia(a.getUrgencia())).append("] ");
+                if (a.getAnimalBrinco() == null) {
+                    // alerta da fazenda (ex.: estresse térmico), sem animal
+                    sb.append(a.getTexto()).append("\n");
+                    continue;
+                }
+                sb.append("#").append(a.getAnimalBrinco());
                 if (a.getAnimalNome() != null && !a.getAnimalNome().isBlank()) {
                     sb.append(" (").append(a.getAnimalNome()).append(")");
                 }
@@ -62,6 +68,9 @@ public class EmailService {
             }
         }
 
+        if (alertas.stream().anyMatch(a -> "clima".equals(a.getTipo()))) {
+            sb.append("\nPrevisão do tempo: Open-Meteo.com (CC BY 4.0).\n");
+        }
         sb.append("\n--\nEnviado automaticamente pelo Bovix. Para ajustar o horário ou desligar esse ")
           .append("e-mail, acesse Configurações dentro do sistema.");
         return sb.toString();

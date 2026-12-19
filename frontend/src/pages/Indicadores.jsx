@@ -253,17 +253,17 @@ function SecaoClima({ clima, fazenda, inicio, fim }) {
     <Secao titulo="Estresse térmico (ITU)" recurso={clima} acoes={acoes}>
       {erroImport && <Aviso texto={erroImport} erro />}
       {resultado && <p className="text-sm" style={{ color: C.pasto900 }}>{resultado}</p>}
-      {!fazenda.carregando && !estacao ? (
-        <SemDados texto="Informe a estação do INMET da fazenda nas configurações (engrenagem no topo) para buscar o clima e calcular o ITU." />
-      ) : dias.length === 0 ? (
-        <SemDados texto={`Sem dados de clima da estação ${estacao || ""} no período. A busca automática precisa do token do INMET; sem ele, importe o CSV histórico da estação.`} />
+      {dias.length === 0 ? (
+        <SemDados texto={estacao
+          ? `Sem dados de clima da estação ${estacao} no período. A busca automática precisa do token do INMET; sem ele, importe o CSV histórico da estação (ou apague a estação nas configurações para usar o Open-Meteo).`
+          : "Sem dados de clima no período. Confira a cidade ou a latitude/longitude da fazenda nas configurações (engrenagem no topo): o clima vem do Open-Meteo pela localização."} />
       ) : (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Cartao titulo="ITU médio no período" valor={num(ituMedio)} casos={dias.length} rotuloCasos="dias com clima" />
             <Cartao titulo="Dias com ITU máximo acima de 72" valor={num(diasEstresse, 0)} casos={comMax.length} rotuloCasos="dias" />
           </div>
-          <Grafico titulo={`ITU diário — estação ${estacao}`}>
+          <Grafico titulo={estacao ? `ITU diário — estação ${estacao}` : "ITU diário — Open-Meteo (localização da fazenda)"}>
             <LineChart data={grafico}>
               <CartesianGrid stroke={SERIE.grade} vertical={false} />
               <XAxis dataKey="dia" tick={eixo} tickLine={false} axisLine={{ stroke: SERIE.grade }} minTickGap={16} />

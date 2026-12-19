@@ -4,7 +4,6 @@ import com.bovix.calculo.IndicadoresReprodutivos;
 import com.bovix.clima.ClimaDiario;
 import com.bovix.model.Fazenda;
 import com.bovix.model.Ocorrencia;
-import com.bovix.repository.ClimaRepository;
 import com.bovix.repository.OcorrenciaRepository;
 import com.bovix.repository.ProducaoDiariaRepository;
 import lombok.RequiredArgsConstructor;
@@ -34,7 +33,7 @@ public class ExportacaoService {
 
     private final IndicadoresService indicadoresService;
     private final ProducaoDiariaRepository producaoRepository;
-    private final ClimaRepository climaRepository;
+    private final ClimaService climaService;
     private final OcorrenciaRepository ocorrenciaRepository;
     private final FazendaService fazendaService;
 
@@ -48,9 +47,9 @@ public class ExportacaoService {
         List<IndicadoresService.PontoSerie> serie = IndicadoresService.calcularSerie(
                 dados, producaoRepository.totaisPorDia(fazendaId, inicio, fim), inicio, fim);
 
-        Map<LocalDate, ClimaDiario> clima = fazenda.getEstacaoInmet() == null ? Map.of()
-                : climaRepository.serie(fazenda.getEstacaoInmet(), inicio, fim).stream()
-                        .collect(Collectors.toMap(ClimaDiario::data, Function.identity()));
+        // estação do INMET ou, sem ela, Open-Meteo pela localização da fazenda
+        Map<LocalDate, ClimaDiario> clima = climaService.serieDaFazenda(fazenda, inicio, fim).stream()
+                .collect(Collectors.toMap(ClimaDiario::data, Function.identity(), (a, b) -> a));
         Map<LocalDate, TreeSet<String>> ocorrencias = ocorrenciaRepository
                 .findByFazenda_IdAndDataBetweenOrderByDataDesc(fazendaId, inicio, fim).stream()
                 .collect(Collectors.groupingBy(Ocorrencia::getData, Collectors.mapping(Ocorrencia::getTipo,

@@ -1,6 +1,7 @@
 package com.bovix.service;
 
 import com.bovix.calculo.CicloReprodutivo;
+import com.bovix.clima.OpenMeteoCliente;
 import com.bovix.dto.AlertaDoDia;
 import com.bovix.model.Animal;
 import com.bovix.model.Configuracao;
@@ -21,7 +22,8 @@ import java.util.stream.Collectors;
 
 /**
  * Calcula o "Quadro do dia": previsão de parto, secagem e pré-parto, diagnóstico de prenhez
- * pendente, janelas de cio, carência do leite e reaplicação de vacina/medicamento.
+ * pendente, janelas de cio, carência do leite, reaplicação de vacina/medicamento e estresse
+ * térmico previsto para hoje e amanhã (ITU pela previsão do Open-Meteo).
  * É a única implementação desses alertas: a tela consome GET /fazendas/{id}/alertas e o
  * relatório por e-mail chama este mesmo service.
  *
@@ -49,6 +51,7 @@ public class PainelDoDiaService {
     private final ConfiguracaoRepository configuracaoRepository;
     private final FazendaService fazendaService;
     private final Clock clock;
+    private final ClimaService climaService;
 
     /** Para requisições do usuário: valida que a fazenda é dele. */
     public List<AlertaDoDia> calcularAlertas(Long fazendaId) {
@@ -82,6 +85,8 @@ public class PainelDoDiaService {
             alertasReprodutivos(animal, repro, hoje, gestacaoDias, cioDias, periodoSecoDias, alertas);
             alertasSaude(animal, saudePorAnimal.getOrDefault(animal.getId(), List.of()), hoje, alertas);
         }
+
+        alertasClima(fazendaId, hoje, alertas);
 
         alertas.sort(Comparator
                 .comparingInt((AlertaDoDia a) -> ORDEM_URGENCIA.getOrDefault(a.getUrgencia(), 9))
@@ -206,6 +211,43 @@ public class PainelDoDiaService {
 
     private String chaveProduto(EventoSaude e) {
         return e.getTipo() + "|" + (e.getProduto() == null ? "" : e.getProduto().trim().toLowerCase(Locale.ROOT));
+    }
+
+    // ------------------------------------------------------------------ clima
+
+    /**
+     * Estresse térmico previsto para hoje e amanhã (ITU máximo acima de 72). É um alerta da fazenda,
+     * sem animal. Se a previsão não estiver disponível, o resto do quadro segue normalmente.
+     */
+    private void alertasClima(Long fazendaId, LocalDate hoje, List<AlertaDoDia> alertas) {
+        Optional<ClimaService.PrevisaoClima> previsao;
+        try {
+            previsao = climaService.previsaoDaFazenda(fazendaId);
+        } catch (RuntimeException e) {
+            return;
+        }
+        if (previsao == null || previsao.isEmpty() || previsao.get().dias() == null) return;
+        for (OpenMeteoCliente.DiaPrevisao dia : previsao.get().dias()) {
+            long dias = ChronoUnit.DAYS.between(hoje, dia.data());
+            if (dias < 0 || dias > 1 || dia.ituMax() == null || dia.ituMax() < 72) continue;
+            String nivel = dia.nivel() == null ? "leve" : dia.nivel();
+            boolean forte = "moderado".equals(nivel) || "severo".equals(nivel);
+            String urgencia = dias == 0 ? (forte ? "urgente" : "ativo") : "proximo";
+            alertas.add(new AlertaDoDia("clima-" + dia.data(), null, null, null, "clima", urgencia, dias,
+                    textoEstresse(dia, dias, nivel)));
+        }
+    }
+
+    private String textoEstresse(OpenMeteoCliente.DiaPrevisao dia, long dias, String nivel) {
+        StringBuilder t = new StringBuilder(dias == 0 ? "Estresse térmico hoje" : "Estresse térmico previsto para amanhã");
+        t.append(": ITU máximo ").append(Math.round(dia.ituMax())).append(" (").append(nivel).append(")");
+        if (dia.horaItuMax() != null) t.append(" por volta das ").append(dia.horaItuMax()).append("h");
+        if (dia.tempMax() != null) t.append(", até ").append(Math.round(dia.tempMax())).append(" °C");
+        t.append(". ");
+        t.append("severo".equals(nivel)
+                ? "Risco alto: sombra e água à vontade, ventilação/aspersão se houver e nada de manejo nas horas quentes."
+                : "Garanta sombra e água à vontade e evite manejar o gado nas horas mais quentes.");
+        return t.toString();
     }
 
     // ------------------------------------------------------------------ utilitários

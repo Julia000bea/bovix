@@ -69,6 +69,13 @@ bovix:
     url: ${BOVIX_INMET_URL:https://apitempo.inmet.gov.br}
     token: ${BOVIX_INMET_TOKEN:}
     timeout-segundos: 20
+  open-meteo:
+    # Clima sem estação do INMET (e previsão de 7 dias): APIs gratuitas do Open-Meteo, sem chave.
+    # Uso gratuito só para fins não comerciais, com atribuição (dados CC BY 4.0).
+    url-previsao: ${BOVIX_OPEN_METEO_URL:https://api.open-meteo.com}
+    url-historico: ${BOVIX_OPEN_METEO_HISTORICO_URL:https://archive-api.open-meteo.com}
+    url-geocodificacao: ${BOVIX_OPEN_METEO_GEO_URL:https://geocoding-api.open-meteo.com}
+    timeout-segundos: 15
   notificacao:
     # e-mail que aparece como remetente do relatório diário
     remetente: ${BOVIX_SMTP_USER:bovix@example.com}

@@ -1,5 +1,6 @@
 package com.bovix.service;
 
+import com.bovix.clima.OpenMeteoCliente;
 import com.bovix.dto.AlertaDoDia;
 import com.bovix.model.Animal;
 import com.bovix.model.EventoReproducao;
@@ -33,6 +34,7 @@ class PainelDoDiaServiceTest {
     private final EventoSaudeRepository saudeRepository = mock(EventoSaudeRepository.class);
     private final ConfiguracaoRepository configuracaoRepository = mock(ConfiguracaoRepository.class);
     private final FazendaService fazendaService = mock(FazendaService.class);
+    private final ClimaService climaService = mock(ClimaService.class);
     // 12:00 UTC = 09:00 em São Paulo, mesmo dia
     private final Clock clock = Clock.fixed(Instant.parse("2026-10-28T12:00:00Z"), ZoneId.of("America/Sao_Paulo"));
 
@@ -45,7 +47,7 @@ class PainelDoDiaServiceTest {
     @BeforeEach
     void setUp() {
         service = new PainelDoDiaService(animalRepository, reproducaoRepository, saudeRepository,
-                configuracaoRepository, fazendaService, clock);
+                configuracaoRepository, fazendaService, clock, climaService);
         vaca = Animal.builder().id(10L).brinco("101").nome("Mimosa").status("Ativa").categoria("Vaca lactante").build();
         when(animalRepository.findByFazenda_IdOrderByBrincoAsc(FAZENDA)).thenAnswer(i -> List.of(vaca));
         when(reproducaoRepository.findByAnimal_Fazenda_IdOrderByDataDesc(FAZENDA)).thenReturn(repro);
@@ -269,5 +271,47 @@ class PainelDoDiaServiceTest {
 
         assertThat(service.calcularAlertasDaFazenda(FAZENDA)).extracting(AlertaDoDia::getUrgencia)
                 .containsExactly("atrasado", "urgente");
+    }
+
+    // ------------------------------------------------------------------ clima
+
+    private static OpenMeteoCliente.DiaPrevisao dia(LocalDate data, double ituMax, String nivel) {
+        return new OpenMeteoCliente.DiaPrevisao(data, 31.2, 18.0, 65.0, 0.0, 10, 1, 70.0, ituMax, 15, 5, nivel);
+    }
+
+    private void previsao(OpenMeteoCliente.DiaPrevisao... dias) {
+        when(climaService.previsaoDaFazenda(FAZENDA)).thenReturn(Optional.of(
+                new ClimaService.PrevisaoClima("Chapecó/SC", -27.1, -52.6, "Open-Meteo", null, List.of(dias))));
+    }
+
+    @Test
+    void alertaDeEstresseTermicoHojeEAmanha() {
+        previsao(dia(HOJE, 81.4, "moderado"), dia(HOJE.plusDays(1), 74.0, "leve"),
+                dia(HOJE.plusDays(2), 90.0, "severo")); // depois de amanhã: ainda não alerta
+
+        List<AlertaDoDia> clima = service.calcularAlertasDaFazenda(FAZENDA).stream()
+                .filter(a -> "clima".equals(a.getTipo())).toList();
+
+        assertThat(clima).hasSize(2);
+        assertThat(clima.get(0).getUrgencia()).isEqualTo("urgente");
+        assertThat(clima.get(0).getAnimalId()).isNull();
+        assertThat(clima.get(0).getTexto()).startsWith("Estresse térmico hoje: ITU máximo 81 (moderado) por volta das 15h, até 31 °C");
+        assertThat(clima.get(1).getUrgencia()).isEqualTo("proximo");
+        assertThat(clima.get(1).getTexto()).startsWith("Estresse térmico previsto para amanhã: ITU máximo 74 (leve)");
+    }
+
+    @Test
+    void semEstresseNaoHaAlertaDeClima() {
+        previsao(dia(HOJE, 70.0, "conforto"), dia(HOJE.plusDays(1), 71.9, "conforto"));
+
+        assertThat(service.calcularAlertasDaFazenda(FAZENDA)).isEmpty();
+    }
+
+    @Test
+    void falhaNaPrevisaoNaoDerrubaOQuadro() {
+        when(climaService.previsaoDaFazenda(FAZENDA)).thenThrow(new RuntimeException("Open-Meteo fora do ar"));
+        repro("cio_detectado", 21);
+
+        assertThat(service.calcularAlertasDaFazenda(FAZENDA)).extracting(AlertaDoDia::getTipo).containsExactly("cio");
     }
 }

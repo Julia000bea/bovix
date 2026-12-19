@@ -30,6 +30,12 @@ public class ClimaController {
         return climaService.serie(fazendaId, inicio, fim);
     }
 
+    /** Clima agora e previsão de 7 dias (temperatura, chuva e ITU hora a hora), pelo Open-Meteo. */
+    @GetMapping("/clima/previsao")
+    public ClimaService.PrevisaoClima previsao(@PathVariable Long fazendaId) {
+        return climaService.previsao(fazendaId);
+    }
+
     /** CSV histórico de clima (arquivo horário do INMET ou diário simples). */
     @PostMapping("/clima/importar")
     public ClimaService.ResumoImportacao importar(@PathVariable Long fazendaId,
